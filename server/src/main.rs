@@ -554,8 +554,8 @@ async fn search_user(
 
     let mut rows = conn
         .query(
-            "SELECT username FROM users WHERE username = ?",
-            (req.username.clone(),),
+            "SELECT username FROM users WHERE username LIKE ? ORDER BY username",
+            (format!("%{}%", req.username),),
         )
         .await
         .map_err(|e| {
@@ -627,16 +627,6 @@ async fn send_friend_request(
 ) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
     let from_username = get_username_from_header(&headers)?;
     info!("Sending friend request from {} to {}", from_username, req.to_username);
-    
-    // 不能添加自己为好友
-    if from_username == req.to_username {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(ErrorResponse {
-                error: "不能添加自己为好友".to_string(),
-            }),
-        ));
-    }
     
     let conn = state.db.connect().map_err(|e| (
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -744,7 +734,27 @@ async fn send_friend_request(
     ))?;
     
     info!("Friend request sent successfully! {} -> {}, changes: {}", from_username, req.to_username, result);
+    
+    // 发送WebSocket通知给目标用户
+    send_system_message(&state, &req.to_username, &format!("{} 向你发送了好友请求", from_username)).await;
+    
     Ok(())
+}
+
+// 发送系统消息的辅助函数
+async fn send_system_message(state: &AppState, to_username: &str, message: &str) {
+    let clients_lock = state.clients.lock().await;
+    if let Some(client_info) = clients_lock.get(to_username) {
+        let client = client_info.lock().await;
+        let sys_msg = serde_json::json!({
+            "msg_type": "system",
+            "content": message,
+        });
+        
+        if let Err(e) = client.sender.send(sys_msg.to_string()).await {
+            error!("Failed to send system message to {}: {}", to_username, e);
+        }
+    }
 }
 
 async fn get_friend_requests(
@@ -1001,6 +1011,10 @@ async fn respond_friend_request(
                 error: e.to_string(),
             }),
         ))?;
+        
+        // 发送系统通知给双方
+        send_system_message(&state, &username, &format!("你和 {} 已经成为好友", from_username)).await;
+        send_system_message(&state, &from_username, &format!("你和 {} 已经成为好友", username)).await;
     } else {
         // 拒绝请求
         conn.execute(

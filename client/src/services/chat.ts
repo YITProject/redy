@@ -161,6 +161,10 @@ export class ChatService {
         this.onStatusChangeCallback?.("connected");
         break;
 
+      case "system":
+        this.onMessageCallback?.({ type: "system_message", content: data.content });
+        break;
+
       case "public_key":
         if (data.from !== this.userId && data.content) {
           try {
