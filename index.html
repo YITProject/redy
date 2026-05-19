@@ -31,6 +31,7 @@
         }
     </style>
 </head>
+
 <body class="bg-slate-50 min-h-screen">
     <div id="app" class="min-h-screen flex items-center justify-center p-4">
         <div class="w-full max-w-2xl">
@@ -284,11 +285,11 @@
                     if (!this.receiveChainKey) {
                         throw new Error('接收链未初始化');
                     }
-                    
+
                     while (this.receiveMessageNumber < until) {
                         const [newReceiveCK, mk] = await this.kdfCK(this.receiveChainKey);
                         this.receiveChainKey = newReceiveCK;
-                        
+
                         const key = `${await this.pubKeyToString(this.receiveRatchetPublicKey)}|${this.receiveMessageNumber}`;
                         this.skippedKeys.set(key, mk);
                         this.receiveMessageNumber++;
@@ -332,7 +333,7 @@
                     true,
                     []
                 );
-                
+
                 const key = `${await this.pubKeyToString(dhPublic)}|${header.n}`;
                 if (this.skippedKeys.has(key)) {
                     const mk = this.skippedKeys.get(key);
@@ -341,13 +342,13 @@
                     try {
                         const iv = new Uint8Array(atob(header.iv).split('').map(c => c.charCodeAt(0)));
                         const ciphertext = new Uint8Array(atob(header.ciphertext).split('').map(c => c.charCodeAt(0)));
-                        
+
                         const decrypted = await crypto.subtle.decrypt(
                             { name: 'AES-GCM', iv: iv },
                             mk,
                             ciphertext
                         );
-                        
+
                         return new TextDecoder().decode(decrypted);
                     } catch (e) {
                         log(`跳过的密钥解密失败: ${e.message}`);
@@ -370,7 +371,7 @@
                     []
                 );
 
-                if (!this.receiveRatchetPublicKey || 
+                if (!this.receiveRatchetPublicKey ||
                     (await this.pubKeyToString(dhPublic)) !== (await this.pubKeyToString(this.receiveRatchetPublicKey))) {
                     await this.skipMessageKeys(header.pn);
                     await this.dhRatchet(dhPublic);
@@ -389,13 +390,13 @@
                 try {
                     const iv = new Uint8Array(atob(header.iv).split('').map(c => c.charCodeAt(0)));
                     const ciphertext = new Uint8Array(atob(header.ciphertext).split('').map(c => c.charCodeAt(0)));
-                    
+
                     const decrypted = await crypto.subtle.decrypt(
                         { name: 'AES-GCM', iv: iv },
                         mk,
                         ciphertext
                     );
-                    
+
                     return new TextDecoder().decode(decrypted);
                 } catch (e) {
                     log(`解密失败: ${e.message}`);
@@ -534,9 +535,9 @@
             if (!userRoles.has(userId + '-' + otherUserId)) {
                 const myId = userId;
                 const otherId = otherUserId;
-                const amIAlice = myId < otherId; 
+                const amIAlice = myId < otherId;
                 userRoles.set(userId + '-' + otherUserId, amIAlice ? 'alice' : 'bob');
-                
+
                 if (amIAlice) {
                     log('作为 Alice 初始化...');
                     await ratchetSessions[otherUserId].initializeAsAlice(
@@ -568,7 +569,7 @@
 
                 const privateKeyJwk = privateKey ?
                     await crypto.subtle.exportKey('jwk', privateKey) : null;
-                
+
                 const publicKeyJwk = publicKey ?
                     await crypto.subtle.exportKey('jwk', publicKey) : null;
 
@@ -578,7 +579,7 @@
                     sessions: sessionsData
                 };
 
-                
+
                 sessionStorage.setItem('double_ratchet_keys', JSON.stringify(dataToStore));
                 log('会话状态已保存到本地存储');
             } catch (error) {
@@ -606,7 +607,7 @@
                     );
                     log('私钥已从存储恢复');
                 }
-                
+
                 if (dataToLoad.publicKey) {
                     publicKey = await crypto.subtle.importKey(
                         'jwk',
@@ -638,12 +639,12 @@
             if (!ratchetSessions[targetUserId]) {
                 throw new Error('尚未与目标用户建立会话');
             }
-            
+
             const session = ratchetSessions[targetUserId];
             if (!session.initialized) {
                 throw new Error('会话尚未初始化');
             }
-            
+
             if (!session.sendChainKey) {
                 throw new Error('发送链未就绪');
             }
@@ -669,20 +670,20 @@
             }
 
             try {
-                 const header = {
-                     ciphertext: content,
-                     iv: iv,
-                     pn: pn,
-                     n: n,
-                     dh: dh
-                 };
-                 const decrypted = await ratchetSessions[from].decrypt(header);
-                 await saveSessionToStorage();
-                 return decrypted;
-             } catch (error) {
-                 log(`解密错误: ${error.message}`);
-                 return '[解密失败]';
-             }
+                const header = {
+                    ciphertext: content,
+                    iv: iv,
+                    pn: pn,
+                    n: n,
+                    dh: dh
+                };
+                const decrypted = await ratchetSessions[from].decrypt(header);
+                await saveSessionToStorage();
+                return decrypted;
+            } catch (error) {
+                log(`解密错误: ${error.message}`);
+                return '[解密失败]';
+            }
         }
 
         async function connect() {
