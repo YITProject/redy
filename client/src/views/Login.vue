@@ -28,8 +28,10 @@ const handleSubmit = async () => {
   error.value = '';
 
   try {
-    const endpoint = isRegistering.value ? '/register' : '/login';
-    const response = await fetch(`http://localhost:8080${endpoint}`, {
+    const endpoint = isRegistering.value
+      ? 'http://localhost:8080/api/v1/auth/register'
+      : 'http://localhost:8080/api/v1/auth/login';
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'

@@ -73,7 +73,7 @@ const searchError = ref('');
 const fetchFriendRequests = async () => {
   try {
     const token = localStorage.getItem('token');
-    const response = await fetch('http://localhost:8080/api/friend-requests', {
+    const response = await fetch('http://localhost:8080/api/v1/friends/requests', {
       headers: {
         'Authorization': token ? `Bearer ${token}` : '',
         'X-Username': currentUserId
@@ -96,13 +96,10 @@ const handleSearchUser = async () => {
   
   try {
     const token = localStorage.getItem('token');
-    const response = await fetch('http://localhost:8080/api/search-user', {
-      method: 'POST',
+    const response = await fetch(`http://localhost:8080/api/v1/users/search?keyword=${encodeURIComponent(searchUsername.value)}`, {
       headers: {
-        'Content-Type': 'application/json',
         'Authorization': token ? `Bearer ${token}` : ''
-      },
-      body: JSON.stringify({ username: searchUsername.value })
+      }
     });
     
     if (response.ok) {
@@ -130,7 +127,7 @@ const handleSendFriendRequest = async () => {
   
   try {
     const token = localStorage.getItem('token');
-    const response = await fetch('http://localhost:8080/api/send-friend-request', {
+    const response = await fetch('http://localhost:8080/api/v1/friends/requests', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -159,14 +156,14 @@ const handleSendFriendRequest = async () => {
 const handleAcceptFriendRequest = async (request: any) => {
   try {
     const token = localStorage.getItem('token');
-    const response = await fetch('http://localhost:8080/api/respond-friend-request', {
-      method: 'POST',
+    const response = await fetch(`http://localhost:8080/api/v1/friends/requests/${request.id}`, {
+      method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': token ? `Bearer ${token}` : '',
         'X-Username': currentUserId
       },
-      body: JSON.stringify({ request_id: request.id, accept: true })
+      body: JSON.stringify({ action: 'accept' })
     });
     
     if (response.ok) {
@@ -189,14 +186,14 @@ const handleAcceptFriendRequest = async (request: any) => {
 const handleRejectFriendRequest = async (request: any) => {
   try {
     const token = localStorage.getItem('token');
-    const response = await fetch('http://localhost:8080/api/respond-friend-request', {
-      method: 'POST',
+    const response = await fetch(`http://localhost:8080/api/v1/friends/requests/${request.id}`, {
+      method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': token ? `Bearer ${token}` : '',
         'X-Username': currentUserId
       },
-      body: JSON.stringify({ request_id: request.id, accept: false })
+      body: JSON.stringify({ action: 'reject' })
     });
     
     if (response.ok) {
