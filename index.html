@@ -177,15 +177,10 @@
                     256
                 );
 
-                const rootKey = await crypto.subtle.importKey('raw', rootKeyBytes, 'HKDF', false, ['deriveBits']);
-                const chainKey = await crypto.subtle.importKey('raw', chainKeyBytes, 'HKDF', false, ['deriveBits']);
-
-                return [rootKey, chainKey];
+                return [new Uint8Array(rootKeyBytes), new Uint8Array(chainKeyBytes)];
             }
 
-            async kdfCK(ck) {
-                const ckBytes = await crypto.subtle.exportKey('raw', ck);
-
+            async kdfCK(ckBytes) {
                 const hkdfKey = await crypto.subtle.importKey(
                     'raw',
                     ckBytes,
@@ -205,8 +200,8 @@
                     256
                 );
 
-                const nextCK = await crypto.subtle.importKey('raw', nextCKBytes, 'HKDF', false, ['deriveBits']);
-                const mk = await crypto.subtle.importKey('raw', mkBytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
+                const nextCK = new Uint8Array(nextCKBytes);
+                const mk = await crypto.subtle.importKey('raw', mkBytes, 'AES-GCM', true, ['encrypt', 'decrypt']);
 
                 return [nextCK, mk];
             }
@@ -220,8 +215,6 @@
             }
 
             async initializeAsAlice(skBytes, bobPublicKey) {
-                const sk = await crypto.subtle.importKey('raw', skBytes, 'HKDF', false, ['deriveBits']);
-                
                 this.sendRatchetKeyPair = await crypto.subtle.generateKey(
                     { name: 'ECDH', namedCurve: 'P-256' },
                     true,
@@ -229,7 +222,7 @@
                 );
 
                 const dhOut = await this.dh(this.sendRatchetKeyPair.privateKey, bobPublicKey);
-                const [rk, ck] = await this.kdfRK(skBytes, new Uint8Array(dhOut));
+                const [rk, ck] = await this.kdfRK(new Uint8Array(skBytes), new Uint8Array(dhOut));
 
                 this.rootKey = rk;
                 this.sendChainKey = ck;
@@ -243,9 +236,7 @@
             }
 
             async initializeAsBob(skBytes, bobKeyPair) {
-                const sk = await crypto.subtle.importKey('raw', skBytes, 'HKDF', false, ['deriveBits']);
-                
-                this.rootKey = sk;
+                this.rootKey = new Uint8Array(skBytes);
                 this.sendRatchetKeyPair = bobKeyPair;
                 this.receiveChainKey = null;
                 this.sendChainKey = null;
@@ -311,9 +302,8 @@
                 this.receiveMessageNumber = 0;
                 this.receiveRatchetPublicKey = dhPublic;
 
-                const rkBytes = await crypto.subtle.exportKey('raw', this.rootKey);
                 const dhOut1 = await this.dh(this.sendRatchetKeyPair.privateKey, dhPublic);
-                const [rk1, ckr] = await this.kdfRK(rkBytes, new Uint8Array(dhOut1));
+                const [rk1, ckr] = await this.kdfRK(this.rootKey, new Uint8Array(dhOut1));
                 this.rootKey = rk1;
                 this.receiveChainKey = ckr;
 
@@ -323,9 +313,8 @@
                     ['deriveBits']
                 );
 
-                const newRK1Bytes = await crypto.subtle.exportKey('raw', this.rootKey);
                 const dhOut2 = await this.dh(this.sendRatchetKeyPair.privateKey, dhPublic);
-                const [rk2, cks] = await this.kdfRK(newRK1Bytes, new Uint8Array(dhOut2));
+                const [rk2, cks] = await this.kdfRK(this.rootKey, new Uint8Array(dhOut2));
                 this.rootKey = rk2;
                 this.sendChainKey = cks;
             }
@@ -416,9 +405,9 @@
 
             async exportState() {
                 const state = {
-                    rootKey: this.rootKey ? await crypto.subtle.exportKey('raw', this.rootKey) : null,
-                    sendChainKey: this.sendChainKey ? await crypto.subtle.exportKey('raw', this.sendChainKey) : null,
-                    receiveChainKey: this.receiveChainKey ? await crypto.subtle.exportKey('raw', this.receiveChainKey) : null,
+                    rootKey: this.rootKey ? Array.from(this.rootKey) : null,
+                    sendChainKey: this.sendChainKey ? Array.from(this.sendChainKey) : null,
+                    receiveChainKey: this.receiveChainKey ? Array.from(this.receiveChainKey) : null,
                     sendRatchetPriv: this.sendRatchetKeyPair ? await crypto.subtle.exportKey('jwk', this.sendRatchetKeyPair.privateKey) : null,
                     sendRatchetPub: this.sendRatchetKeyPair ? await crypto.subtle.exportKey('jwk', this.sendRatchetKeyPair.publicKey) : null,
                     receiveRatchetPub: this.receiveRatchetPublicKey ? await crypto.subtle.exportKey('jwk', this.receiveRatchetPublicKey) : null,
@@ -438,13 +427,13 @@
 
             async importState(state) {
                 if (state.rootKey) {
-                    this.rootKey = await crypto.subtle.importKey('raw', new Uint8Array(state.rootKey), 'HKDF', false, ['deriveBits']);
+                    this.rootKey = new Uint8Array(state.rootKey);
                 }
                 if (state.sendChainKey) {
-                    this.sendChainKey = await crypto.subtle.importKey('raw', new Uint8Array(state.sendChainKey), 'HKDF', false, ['deriveBits']);
+                    this.sendChainKey = new Uint8Array(state.sendChainKey);
                 }
                 if (state.receiveChainKey) {
-                    this.receiveChainKey = await crypto.subtle.importKey('raw', new Uint8Array(state.receiveChainKey), 'HKDF', false, ['deriveBits']);
+                    this.receiveChainKey = new Uint8Array(state.receiveChainKey);
                 }
                 if (state.sendRatchetPriv && state.sendRatchetPub) {
                     this.sendRatchetKeyPair = {
@@ -462,7 +451,7 @@
                 this.skippedKeys = new Map();
                 if (state.skippedKeys) {
                     for (const { key, mk } of state.skippedKeys) {
-                        const mkKey = await crypto.subtle.importKey('raw', new Uint8Array(mk), 'AES-GCM', false, ['encrypt', 'decrypt']);
+                        const mkKey = await crypto.subtle.importKey('raw', new Uint8Array(mk), 'AES-GCM', true, ['encrypt', 'decrypt']);
                         this.skippedKeys.set(key, mkKey);
                     }
                 }
@@ -556,14 +545,9 @@
                     );
                 } else {
                     log('作为 Bob 初始化...');
-                    const bobKeyPair = await crypto.subtle.generateKey(
-                        { name: 'ECDH', namedCurve: 'P-256' },
-                        true,
-                        ['deriveBits']
-                    );
                     await ratchetSessions[otherUserId].initializeAsBob(
                         new Uint8Array(sharedBits),
-                        bobKeyPair
+                        { privateKey: privateKey, publicKey: publicKey }
                     );
                 }
             }
@@ -594,7 +578,8 @@
                     sessions: sessionsData
                 };
 
-                localStorage.setItem('double_ratchet_keys', JSON.stringify(dataToStore));
+                
+                sessionStorage.setItem('double_ratchet_keys', JSON.stringify(dataToStore));
                 log('会话状态已保存到本地存储');
             } catch (error) {
                 log(`保存会话状态失败: ${error.message}`);
@@ -603,7 +588,7 @@
 
         async function loadSessionFromStorage() {
             try {
-                const storedData = localStorage.getItem('double_ratchet_keys');
+                const storedData = sessionStorage.getItem('double_ratchet_keys');
                 if (!storedData) {
                     log('没有找到保存的会话状态');
                     return false;
@@ -728,7 +713,7 @@
                     if (publicKey) {
                         publicKeyToSend = publicKey;
                     } else {
-                        const storedData = localStorage.getItem('double_ratchet_keys');
+                        const storedData = sessionStorage.getItem('double_ratchet_keys');
                         if (storedData) {
                             const keysData = JSON.parse(storedData);
                             if (keysData.privateKey) {
