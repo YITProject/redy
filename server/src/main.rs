@@ -77,6 +77,44 @@ struct ErrorResponse {
     error: String,
 }
 
+// 好友相关数据结构
+#[derive(Debug, Serialize, Deserialize)]
+struct FriendRequest {
+    id: i64,
+    from_username: String,
+    to_username: String,
+    status: String,
+    created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Friend {
+    id: i64,
+    username: String,
+    created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SendFriendRequest {
+    to_username: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct RespondFriendRequest {
+    request_id: i64,
+    accept: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SearchUserRequest {
+    username: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SearchUserResponse {
+    username: String,
+}
+
 async fn init_db() -> anyhow::Result<turso::Database> {
     let db = Builder::new_local("chat.db").build().await?;
 
@@ -88,6 +126,37 @@ async fn init_db() -> anyhow::Result<turso::Database> {
             username TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )",
+        (),
+    )
+    .await?;
+
+    // 好友请求表
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS friend_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            from_username TEXT NOT NULL,
+            to_username TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (from_username) REFERENCES users(username),
+            FOREIGN KEY (to_username) REFERENCES users(username),
+            UNIQUE(from_username, to_username)
+        )",
+        (),
+    )
+    .await?;
+
+    // 好友关系表
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS friends (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user1 TEXT NOT NULL,
+            user2 TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user1) REFERENCES users(username),
+            FOREIGN KEY (user2) REFERENCES users(username),
+            UNIQUE(user1, user2)
         )",
         (),
     )
@@ -469,6 +538,485 @@ async fn index() -> Result<Html<String>, StatusCode> {
     }
 }
 
+// 好友相关 API 函数
+async fn search_user(
+    State(state): State<AppState>,
+    Json(req): Json<SearchUserRequest>,
+) -> Result<Json<SearchUserResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let conn = state.db.connect().map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        )
+    })?;
+
+    let mut rows = conn
+        .query(
+            "SELECT username FROM users WHERE username = ?",
+            (req.username.clone(),),
+        )
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: e.to_string(),
+                }),
+            )
+        })?;
+
+    if let Some(row) = rows.next().await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        )
+    })? {
+        let username: String = row.get(0).map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ErrorResponse {
+                    error: e.to_string(),
+                }),
+            )
+        })?;
+        Ok(Json(SearchUserResponse { username }))
+    } else {
+        Err((
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: "用户不存在".to_string(),
+            }),
+        ))
+    }
+}
+
+// 从 Authorization header 提取用户名的辅助函数
+fn get_username_from_header(headers: &axum::http::HeaderMap) -> Result<String, (StatusCode, Json<ErrorResponse>)> {
+    let _auth_header = headers.get(axum::http::header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            Json(ErrorResponse {
+                error: "未授权".to_string(),
+            }),
+        ))?;
+    
+    // 简化处理：直接从 localStorage 读取的 token 我们没有密钥，
+    // 所以我们让前端在请求时通过另外的 header 传递用户名
+    // 这是演示项目的临时方案
+    headers.get("X-Username")
+        .and_then(|h| h.to_str().ok())
+        .map(|s| s.to_string())
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            Json(ErrorResponse {
+                error: "用户名未提供".to_string(),
+            }),
+        ))
+}
+
+async fn send_friend_request(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<SendFriendRequest>,
+) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
+    let from_username = get_username_from_header(&headers)?;
+    info!("Sending friend request from {} to {}", from_username, req.to_username);
+    
+    // 不能添加自己为好友
+    if from_username == req.to_username {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "不能添加自己为好友".to_string(),
+            }),
+        ));
+    }
+    
+    let conn = state.db.connect().map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    // 检查目标用户是否存在
+    let mut user_rows = conn.query(
+        "SELECT id FROM users WHERE username = ?",
+        (req.to_username.clone(),),
+    ).await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    if user_rows.next().await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?.is_none() {
+        info!("Target user {} does not exist", req.to_username);
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: "目标用户不存在".to_string(),
+            }),
+        ));
+    }
+    
+    // 检查是否已经是好友
+    let mut friend_rows = conn.query(
+        "SELECT id FROM friends WHERE (user1 = ? AND user2 = ?) OR (user1 = ? AND user2 = ?)",
+        (from_username.clone(), req.to_username.clone(), req.to_username.clone(), from_username.clone()),
+    ).await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    if friend_rows.next().await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?.is_some() {
+        info!("Already friends with {}", req.to_username);
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "已经是好友了".to_string(),
+            }),
+        ));
+    }
+    
+    // 检查是否已经发送过请求
+    let mut request_rows = conn.query(
+        "SELECT id, status FROM friend_requests WHERE from_username = ? AND to_username = ?",
+        (from_username.clone(), req.to_username.clone()),
+    ).await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    if let Some(row) = request_rows.next().await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))? {
+        let status: String = row.get(1).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        
+        if status == "pending" {
+            info!("Already sent a pending request to {}", req.to_username);
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(ErrorResponse {
+                    error: "已经发送过好友请求".to_string(),
+                }),
+            ));
+        }
+    }
+    
+    // 插入好友请求
+    let result = conn.execute(
+        "INSERT INTO friend_requests (from_username, to_username, status, created_at) VALUES (?, ?, 'pending', ?)",
+        (from_username.clone(), req.to_username.clone(), Utc::now().to_rfc3339()),
+    ).await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    info!("Friend request sent successfully! {} -> {}, changes: {}", from_username, req.to_username, result);
+    Ok(())
+}
+
+async fn get_friend_requests(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Vec<FriendRequest>>, (StatusCode, Json<ErrorResponse>)> {
+    let username = get_username_from_header(&headers)?;
+    info!("Getting friend requests for user: {}", username);
+    
+    let conn = state.db.connect().map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    // 首先查看所有请求，用于调试
+    let mut debug_rows = conn.query(
+        "SELECT id, from_username, to_username, status FROM friend_requests",
+        (),
+    ).await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    while let Some(row) = debug_rows.next().await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))? {
+        let id: i64 = row.get(0).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let from: String = row.get(1).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let to: String = row.get(2).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let status: String = row.get(3).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        info!("Debug - Request {}: {} -> {}, status: {}", id, from, to, status);
+    }
+    
+    let mut rows = conn.query(
+        "SELECT id, from_username, to_username, status, created_at FROM friend_requests WHERE to_username = ? AND status = 'pending'",
+        (username.clone(),),
+    ).await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    let mut requests = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))? {
+        let id: i64 = row.get(0).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let from_username: String = row.get(1).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let to_username: String = row.get(2).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let status: String = row.get(3).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let created_at: String = row.get(4).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        
+        info!("Found request: {} -> {}", from_username, to_username);
+        requests.push(FriendRequest {
+            id,
+            from_username,
+            to_username,
+            status,
+            created_at,
+        });
+    }
+    
+    info!("Returning {} friend requests for user: {}", requests.len(), username);
+    Ok(Json(requests))
+}
+
+async fn get_friends(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Vec<Friend>>, (StatusCode, Json<ErrorResponse>)> {
+    let username = get_username_from_header(&headers)?;
+    
+    let conn = state.db.connect().map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    let mut rows = conn.query(
+        "SELECT id, user1, user2, created_at FROM friends WHERE user1 = ? OR user2 = ?",
+        (username.clone(), username.clone()),
+    ).await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    let mut friends = Vec::new();
+    while let Some(row) = rows.next().await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))? {
+        let id: i64 = row.get(0).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let user1: String = row.get(1).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let user2: String = row.get(2).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        let created_at: String = row.get(3).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        
+        let friend_username = if user1 == username { user2 } else { user1 };
+        friends.push(Friend {
+            id,
+            username: friend_username,
+            created_at,
+        });
+    }
+    
+    Ok(Json(friends))
+}
+
+async fn respond_friend_request(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<RespondFriendRequest>,
+) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
+    let username = get_username_from_header(&headers)?;
+    
+    let conn = state.db.connect().map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    // 获取好友请求信息
+    let mut request_rows = conn.query(
+        "SELECT from_username FROM friend_requests WHERE id = ? AND to_username = ? AND status = 'pending'",
+        (req.request_id, username.clone()),
+    ).await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))?;
+    
+    let from_username: String = if let Some(row) = request_rows.next().await.map_err(|e| (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(ErrorResponse {
+            error: e.to_string(),
+        }),
+    ))? {
+        row.get(0).map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?
+    } else {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(ErrorResponse {
+                error: "好友请求不存在".to_string(),
+            }),
+        ));
+    };
+    
+    if req.accept {
+        // 接受请求，添加好友关系
+        conn.execute(
+            "INSERT INTO friends (user1, user2, created_at) VALUES (?, ?, ?)",
+            (username.clone(), from_username.clone(), Utc::now().to_rfc3339()),
+        ).await.map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+        
+        // 更新请求状态
+        conn.execute(
+            "UPDATE friend_requests SET status = 'accepted' WHERE id = ?",
+            (req.request_id,),
+        ).await.map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+    } else {
+        // 拒绝请求
+        conn.execute(
+            "UPDATE friend_requests SET status = 'rejected' WHERE id = ?",
+            (req.request_id,),
+        ).await.map_err(|e| (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorResponse {
+                error: e.to_string(),
+            }),
+        ))?;
+    }
+    
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
@@ -491,6 +1039,12 @@ async fn main() -> anyhow::Result<()> {
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/ws", get(ws_handler))
+        // 好友相关路由
+        .route("/api/search-user", post(search_user))
+        .route("/api/send-friend-request", post(send_friend_request))
+        .route("/api/friend-requests", get(get_friend_requests))
+        .route("/api/friends", get(get_friends))
+        .route("/api/respond-friend-request", post(respond_friend_request))
         .nest_service("/static", ServeDir::new(STATIC_DIR))
         .layer(cors)
         .with_state(state);

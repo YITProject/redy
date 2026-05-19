@@ -14,6 +14,13 @@ const targetUserInput = ref('');
 const chatSessions = ref<ChatSession[]>([]);
 const error = ref('');
 
+// 好友相关状态
+const showAddFriendModal = ref(false);
+const showFriendRequestsModal = ref(false);
+const searchUsername = ref('');
+const friendRequests = ref<any[]>([]);
+const friends = ref<any[]>([]);
+
 const getCurrentSession = () => {
   if (!selectedSession.value) return null;
   return chatSessions.value.find(s => s.userId === selectedSession.value);
@@ -49,6 +56,151 @@ const formatTime = (date: Date) => {
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 };
 
+// 好友功能
+const searchedUser = ref<any>(null);
+const searchError = ref('');
+
+// 获取好友请求列表
+const fetchFriendRequests = async () => {
+  try {
+    const token = localStorage.getItem('token');
+    const response = await fetch('http://localhost:8080/api/friend-requests', {
+      headers: {
+        'Authorization': token ? `Bearer ${token}` : '',
+        'X-Username': currentUserId
+      }
+    });
+    
+    if (response.ok) {
+      friendRequests.value = await response.json();
+    }
+  } catch (e) {
+    console.error('获取好友请求失败:', e);
+  }
+};
+
+const handleSearchUser = async () => {
+  if (!searchUsername.value) return;
+  
+  // 防止搜索自己
+  if (searchUsername.value.toLowerCase() === currentUserId.toLowerCase()) {
+    searchError.value = '不能添加自己为好友';
+    searchedUser.value = null;
+    return;
+  }
+  
+  searchError.value = '';
+  
+  try {
+    const token = localStorage.getItem('token');
+    const response = await fetch('http://localhost:8080/api/search-user', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': token ? `Bearer ${token}` : ''
+      },
+      body: JSON.stringify({ username: searchUsername.value })
+    });
+    
+    if (response.ok) {
+      const data = await response.json();
+      searchedUser.value = data;
+    } else {
+      searchedUser.value = null;
+      searchError.value = '用户不存在';
+    }
+  } catch (e) {
+    console.error('搜索用户失败:', e);
+    searchedUser.value = null;
+    searchError.value = '搜索失败，请稍后重试';
+  }
+};
+
+const handleSendFriendRequest = async () => {
+  if (!searchedUser.value) return;
+  
+  try {
+    const token = localStorage.getItem('token');
+    const response = await fetch('http://localhost:8080/api/send-friend-request', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': token ? `Bearer ${token}` : '',
+        'X-Username': currentUserId
+      },
+      body: JSON.stringify({ to_username: searchedUser.value.username })
+    });
+    
+    if (response.ok) {
+      alert('好友请求已发送！');
+      showAddFriendModal.value = false;
+      searchUsername.value = '';
+      searchedUser.value = null;
+      searchError.value = '';
+    } else {
+      const data = await response.json();
+      alert(data.error || '发送失败，请稍后重试');
+    }
+  } catch (e) {
+    console.error('发送好友请求失败:', e);
+    alert('发送失败，请稍后重试');
+  }
+};
+
+const handleAcceptFriendRequest = async (request: any) => {
+  try {
+    const token = localStorage.getItem('token');
+    const response = await fetch('http://localhost:8080/api/respond-friend-request', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': token ? `Bearer ${token}` : '',
+        'X-Username': currentUserId
+      },
+      body: JSON.stringify({ request_id: request.id, accept: true })
+    });
+    
+    if (response.ok) {
+      alert('已接受好友请求！');
+      // 刷新好友请求列表
+      fetchFriendRequests();
+    } else {
+      const data = await response.json();
+      alert(data.error || '操作失败，请稍后重试');
+    }
+  } catch (e) {
+    console.error('接受好友请求失败:', e);
+    alert('操作失败，请稍后重试');
+  }
+};
+
+const handleRejectFriendRequest = async (request: any) => {
+  try {
+    const token = localStorage.getItem('token');
+    const response = await fetch('http://localhost:8080/api/respond-friend-request', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': token ? `Bearer ${token}` : '',
+        'X-Username': currentUserId
+      },
+      body: JSON.stringify({ request_id: request.id, accept: false })
+    });
+    
+    if (response.ok) {
+      alert('已拒绝好友请求');
+      // 刷新好友请求列表
+      fetchFriendRequests();
+    } else {
+      const data = await response.json();
+      alert(data.error || '操作失败，请稍后重试');
+    }
+  } catch (e) {
+    console.error('拒绝好友请求失败:', e);
+    alert('操作失败，请稍后重试');
+  }
+};
+
 onMounted(async () => {
   const token = localStorage.getItem('token');
   if (!token || !currentUserId) {
@@ -70,6 +222,8 @@ onMounted(async () => {
 
   try {
     await chatService.connect(currentUserId, token);
+    // 获取好友请求
+    fetchFriendRequests();
   } catch (e) {
     console.error('连接失败:', e);
     router.push('/');
@@ -89,16 +243,22 @@ onUnmounted(() => {
         {{ currentUserId.charAt(0).toUpperCase() }}
       </div>
       <div class="flex flex-col gap-5 text-[#9CA3AF]">
-        <button class="p-2 rounded-lg hover:bg-[#272727] hover:text-white transition-colors">
-          <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M3 12h18M12 3v18"></path>
-          </svg>
-        </button>
-        <button class="p-2 rounded-lg bg-[#272727] text-white">
+        <button class="p-2 rounded-lg bg-[#272727] text-white" title="消息">
           <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path
               d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z">
             </path>
+          </svg>
+        </button>
+        <button @click="showAddFriendModal = true" class="p-2 rounded-lg hover:bg-[#272727] hover:text-white transition-colors relative" title="添加好友">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path>
+          </svg>
+          <span v-if="friendRequests.length > 0" class="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full"></span>
+        </button>
+        <button @click="showFriendRequestsModal = true; fetchFriendRequests();" class="p-2 rounded-lg hover:bg-[#272727] hover:text-white transition-colors" title="好友请求">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path>
           </svg>
         </button>
         <button @click="handleLogout" class="p-2 rounded-lg hover:bg-[#272727] hover:text-white transition-colors"
@@ -239,6 +399,108 @@ onUnmounted(() => {
             class="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
             ➤
           </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 添加好友模态框 -->
+  <div v-if="showAddFriendModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+    <div class="bg-[#1A1A1A] rounded-xl p-6 w-full max-w-md border border-[#333333]">
+      <div class="flex justify-between items-center mb-6">
+        <h3 class="text-white text-lg font-semibold">添加好友</h3>
+        <button @click="showAddFriendModal = false; searchedUser = null; searchUsername = ''; searchError = ''" class="text-[#9CA3AF] hover:text-white">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="block text-[#9CA3AF] text-sm mb-3">用户名</label>
+          <div class="flex gap-3">
+            <input v-model="searchUsername" type="text" placeholder="输入用户名..."
+              class="flex-1 bg-[#272727] rounded-lg px-4 py-3 text-white placeholder-[#6B7280] outline-none border border-[#333333] focus:border-[#4B5563]"
+              @keyup.enter="handleSearchUser" />
+            <button @click="handleSearchUser" class="bg-white text-black px-5 py-3 rounded-lg font-medium hover:bg-gray-200 transition-colors whitespace-nowrap">
+              搜索
+            </button>
+          </div>
+        </div>
+
+        <!-- 错误提示 -->
+        <div v-if="searchError" class="text-red-400 text-sm bg-red-900/30 border border-red-900 rounded-lg px-4 py-2">
+          {{ searchError }}
+        </div>
+
+        <!-- 搜索结果显示 -->
+        <div v-if="searchedUser && !searchError" class="bg-[#272727] rounded-lg p-5">
+          <div class="flex items-center gap-4">
+            <div class="w-14 h-14 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-bold text-xl shrink-0">
+              {{ searchedUser.username.charAt(0).toUpperCase() }}
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-white font-semibold text-base">{{ searchedUser.username }}</p>
+              <p class="text-[#9CA3AF] text-sm mt-1">点击下方按钮发送好友请求</p>
+            </div>
+          </div>
+          <button @click="handleSendFriendRequest" class="w-full mt-5 bg-white text-black py-3 rounded-lg font-medium hover:bg-gray-200 transition-colors">
+            发送好友请求
+          </button>
+        </div>
+
+        <div v-if="!searchedUser && !searchError" class="flex justify-end gap-3 pt-2">
+          <button @click="showAddFriendModal = false; searchedUser = null; searchUsername = ''; searchError = ''" class="bg-[#272727] text-white px-5 py-2 rounded-lg font-medium hover:bg-[#333333] transition-colors">
+            取消
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 好友请求模态框 -->
+  <div v-if="showFriendRequestsModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+    <div class="bg-[#1A1A1A] rounded-xl p-6 w-full max-w-md border border-[#333333]">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-white text-lg font-semibold">好友请求</h3>
+        <div class="flex items-center gap-2">
+          <button @click="fetchFriendRequests" class="text-[#9CA3AF] hover:text-white" title="刷新">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+            </svg>
+          </button>
+          <button @click="showFriendRequestsModal = false" class="text-[#9CA3AF] hover:text-white">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="space-y-3">
+        <div v-if="friendRequests.length === 0" class="text-center text-[#9CA3AF] py-8">
+          暂无好友请求
+        </div>
+        <div v-else v-for="request in friendRequests" :key="request.id"
+          class="flex items-center justify-between p-3 bg-[#272727] rounded-lg">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white font-medium">
+              {{ request.from_username.charAt(0).toUpperCase() }}
+            </div>
+            <div>
+              <p class="text-white font-medium">{{ request.from_username }}</p>
+              <p class="text-[#9CA3AF] text-sm">请求添加你为好友</p>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button @click="handleAcceptFriendRequest(request)"
+              class="px-3 py-1 bg-green-500 text-white rounded text-sm hover:bg-green-600 transition-colors">
+              接受
+            </button>
+            <button @click="handleRejectFriendRequest(request)"
+              class="px-3 py-1 bg-gray-600 text-white rounded text-sm hover:bg-gray-700 transition-colors">
+              拒绝
+            </button>
+          </div>
         </div>
       </div>
     </div>
