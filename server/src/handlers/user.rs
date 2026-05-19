@@ -1,10 +1,10 @@
 use crate::authentication::extract_username_from_headers;
 use crate::errors::ErrorResponse;
 use crate::models::friend::{SearchUserQuery, UserSearchResponse};
+use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
-use axum::Json;
 
 use crate::AppState;
 

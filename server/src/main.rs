@@ -5,10 +5,10 @@ mod errors;
 mod handlers;
 mod models;
 
+use axum::Router;
 use axum::http::StatusCode;
 use axum::response::Html;
 use axum::routing::{get, post, put};
-use axum::Router;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;

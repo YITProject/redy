@@ -1,11 +1,11 @@
 use crate::authentication::verify_jwt;
 use crate::models::chat::{ChatMessage, ClientInfo, WebSocketAuthentication};
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use futures_util::{SinkExt, StreamExt};
 use serde_json;
 use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{Mutex, mpsc};
 use tracing::{error, info};
 
 use crate::AppState;

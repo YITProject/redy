@@ -1,8 +1,8 @@
 use crate::config;
 use crate::errors::ErrorResponse;
-use axum::http::HeaderMap;
 use axum::Json;
-use jsonwebtoken::{decode, DecodingKey, Validation};
+use axum::http::HeaderMap;
+use jsonwebtoken::{DecodingKey, Validation, decode};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -1,10 +1,10 @@
 use crate::authentication::extract_username_from_headers;
 use crate::errors::ErrorResponse;
 use crate::models::friend::*;
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
-use axum::Json;
 use chrono::Utc;
 use tracing::error;
 use tracing::info;

@@ -1,12 +1,12 @@
 use crate::config;
 use crate::errors::ErrorResponse;
 use crate::models::authentication::*;
+use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::Json;
 use bcrypt::{hash, verify};
 use chrono::{Duration, Utc};
-use jsonwebtoken::{encode, EncodingKey, Header};
+use jsonwebtoken::{EncodingKey, Header, encode};
 use tracing::info;
 
 use crate::AppState;
