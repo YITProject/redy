@@ -9,6 +9,10 @@
     "preview": "vite preview",
     "type-check": "vue-tsc --build"
   },
+  "dependencies": {
+    "vue": "^3.4.0",
+    "vue-router": "^4.3.0"
+  },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.0",
     "@tsconfig/node24": "^24.0.4",

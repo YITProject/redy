@@ -2,11 +2,32 @@
 </script>
 
 <template>
-  <header>
-    <div class="bg-red-900 text-white p-4 rounded-lg">Tailwind CSS 已成功引入！</div>
-  </header>
+  <router-view />
 </template>
 
-<style scoped>
+<style>
+html, body, #app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  box-sizing: border-box;
+}
 
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #404040;
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0F0F0F;
+}
 </style>
