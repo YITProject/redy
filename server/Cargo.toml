@@ -1,5 +1,5 @@
 [package]
-name = "encrypted-chat"
+name = "redy-server"
 version = "0.1.0"
 edition = "2021"
 
