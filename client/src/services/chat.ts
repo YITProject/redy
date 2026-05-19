@@ -23,6 +23,7 @@ export class ChatService {
   private ratchetSessions: Record<string, DoubleRatchetSession> = {};
   private chatSessions: Record<string, ChatSession> = {};
   private userRoles: Map<string, "alice" | "bob"> = new Map();
+  private keyExchangeInitiators: Set<string> = new Set();
   private onMessageCallback: ((msg: any) => void) | null = null;
   private onStatusChangeCallback: ((status: "disconnected" | "connecting" | "connected") => void) | null = null;
   private isAuthenticated = false;
@@ -89,9 +90,8 @@ export class ChatService {
 
     const roleKey = `${this.userId}-${otherUserId}`;
     if (!this.userRoles.has(roleKey)) {
-      const myId = this.userId!;
-      const otherId = otherUserId;
-      const amIAlice = myId < otherId;
+      const amIAlice = this.keyExchangeInitiators.has(otherUserId);
+      this.keyExchangeInitiators.delete(otherUserId);
       this.userRoles.set(roleKey, amIAlice ? "alice" : "bob");
 
       if (amIAlice) {
@@ -235,7 +235,15 @@ export class ChatService {
       throw new Error("未连接");
     }
 
-    if (!this.ratchetSessions[targetUserId] || !this.ratchetSessions[targetUserId].initialized) {
+    if (!this.ratchetSessions[targetUserId]?.initialized || !this.ratchetSessions[targetUserId]?.sendChainKey) {
+      this.keyExchangeInitiators.add(targetUserId);
+
+      // Was previously Bob (responder), need to re-init as Alice
+      if (this.ratchetSessions[targetUserId]?.initialized && !this.ratchetSessions[targetUserId]?.sendChainKey) {
+        this.userRoles.delete(`${this.userId}-${targetUserId}`);
+        delete this.ratchetSessions[targetUserId];
+      }
+
       const keyRequest = {
         msg_type: "get_public_key",
         from: this.userId,

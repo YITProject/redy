@@ -465,6 +465,8 @@
         let privateKey = null;
         let publicKey = null;
 
+        let keyExchangeInitiators = new Set();
+
         function log(message) {
             const output = document.getElementById('debugOutput');
             const timestamp = new Date().toLocaleTimeString();
@@ -533,9 +535,8 @@
             }
 
             if (!userRoles.has(userId + '-' + otherUserId)) {
-                const myId = userId;
-                const otherId = otherUserId;
-                const amIAlice = myId < otherId;
+                const amIAlice = keyExchangeInitiators.has(otherUserId);
+                keyExchangeInitiators.delete(otherUserId);
                 userRoles.set(userId + '-' + otherUserId, amIAlice ? 'alice' : 'bob');
 
                 if (amIAlice) {
@@ -858,6 +859,7 @@
 
             if (!ratchetSessions[targetUserId] || !ratchetSessions[targetUserId].initialized) {
                 log(`正在请求与 ${targetUserId} 的密钥交换...`);
+                keyExchangeInitiators.add(targetUserId);
 
                 const keyExchangePromise = new Promise((resolve) => {
                     const checkKeyInterval = setInterval(() => {
