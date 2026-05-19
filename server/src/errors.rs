@@ -33,9 +33,6 @@ impl ErrorResponse {
     }
 
     pub fn internal_error(message: impl Into<String>) -> ApiError {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(Self::new(message)),
-        )
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(Self::new(message)))
     }
 }

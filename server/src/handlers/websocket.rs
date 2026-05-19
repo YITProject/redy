@@ -35,13 +35,10 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         match message {
             Ok(Message::Text(text)) => {
                 if !authenticated {
-                    if let Ok(auth_message) =
-                        serde_json::from_str::<WebSocketAuthentication>(&text)
+                    if let Ok(auth_message) = serde_json::from_str::<WebSocketAuthentication>(&text)
                     {
                         if auth_message.message_type == "auth" {
-                            if let Ok(user_id_value) =
-                                verify_jwt(&auth_message.token)
-                            {
+                            if let Ok(user_id_value) = verify_jwt(&auth_message.token) {
                                 authenticated = true;
                                 user_id = Some(user_id_value.clone());
                                 info!("用户 {} 连接", user_id_value);
@@ -51,14 +48,10 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                         sender: tx.clone(),
                                         user_id: user_id_value.clone(),
                                     };
-                                    state
-                                        .clients
-                                        .lock()
-                                        .await
-                                        .insert(
-                                            user_id_value.clone(),
-                                            Arc::new(Mutex::new(client_info)),
-                                        );
+                                    state.clients.lock().await.insert(
+                                        user_id_value.clone(),
+                                        Arc::new(Mutex::new(client_info)),
+                                    );
                                 }
 
                                 if let Some(public_key) = &auth_message.public_key {
@@ -69,14 +62,12 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                         .insert(user_id_value.clone(), public_key.clone());
                                 }
 
-                                let _ = tx
-                                    .send(r#"{"msg_type":"authenticated"}"#.to_string())
-                                    .await;
+                                let _ =
+                                    tx.send(r#"{"msg_type":"authenticated"}"#.to_string()).await;
                             } else {
                                 let _ = tx
                                     .send(
-                                        r#"{"msg_type":"error","content":"认证失败"}"#
-                                            .to_string(),
+                                        r#"{"msg_type":"error","content":"认证失败"}"#.to_string(),
                                     )
                                     .await;
                             }
@@ -97,7 +88,9 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                                     from: from_user.clone(),
                                     to: target_user.clone(),
                                     content: chat_message.content.clone(),
-                                    initialization_vector: chat_message.initialization_vector.clone(),
+                                    initialization_vector: chat_message
+                                        .initialization_vector
+                                        .clone(),
                                     previous_number: chat_message.previous_number,
                                     message_number: chat_message.message_number,
                                     diffie_hellman: chat_message.diffie_hellman.clone(),
@@ -122,8 +115,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                             let target_user = chat_message.to.clone();
                             let from_user = user_id.clone().unwrap();
 
-                            let from_key =
-                                state.public_keys.lock().await.get(&from_user).cloned();
+                            let from_key = state.public_keys.lock().await.get(&from_user).cloned();
                             let target_key =
                                 state.public_keys.lock().await.get(&target_user).cloned();
 

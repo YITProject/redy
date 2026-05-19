@@ -65,23 +65,18 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/api/v1/auth/login", post(handlers::authentication::login))
         // API v1 - 用户
-        .route(
-            "/api/v1/users/search",
-            get(handlers::user::search_user),
-        )
+        .route("/api/v1/users/search", get(handlers::user::search_user))
         // API v1 - 好友
         .route(
             "/api/v1/friends/requests",
-            post(handlers::friend::send_friend_request).get(handlers::friend::get_pending_friend_requests),
+            post(handlers::friend::send_friend_request)
+                .get(handlers::friend::get_pending_friend_requests),
         )
         .route(
             "/api/v1/friends/requests/:id",
             put(handlers::friend::respond_to_friend_request),
         )
-        .route(
-            "/api/v1/friends",
-            get(handlers::friend::get_friend_list),
-        )
+        .route("/api/v1/friends", get(handlers::friend::get_friend_list))
         // WebSocket
         .route("/ws", get(handlers::websocket::websocket_handler))
         .layer(cors)

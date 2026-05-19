@@ -32,10 +32,7 @@ pub async fn send_friend_request(
     Json(body): Json<SendFriendRequestBody>,
 ) -> Result<(), (StatusCode, Json<ErrorResponse>)> {
     let from_username = extract_username_from_headers(&headers)?;
-    info!(
-        "发送好友请求: {} -> {}",
-        from_username, body.to_username
-    );
+    info!("发送好友请求: {} -> {}", from_username, body.to_username);
 
     let connection = state
         .database
@@ -119,7 +116,10 @@ pub async fn send_friend_request(
         .await
         .map_err(|e| ErrorResponse::internal_error(e.to_string()))?;
 
-    info!("好友请求发送成功: {} -> {}", from_username, body.to_username);
+    info!(
+        "好友请求发送成功: {} -> {}",
+        from_username, body.to_username
+    );
 
     send_system_notification(
         &state,
@@ -223,11 +223,7 @@ pub async fn get_friend_list(
             .get(3)
             .map_err(|e| ErrorResponse::internal_error(e.to_string()))?;
 
-        let friend_username = if user1 == username {
-            user2
-        } else {
-            user1
-        };
+        let friend_username = if user1 == username { user2 } else { user1 };
         friends.push(Friend {
             id,
             username: friend_username,
@@ -260,17 +256,16 @@ pub async fn respond_to_friend_request(
         .await
         .map_err(|e| ErrorResponse::internal_error(e.to_string()))?;
 
-    let from_username: String =
-        if let Some(row) = request_rows
-            .next()
-            .await
+    let from_username: String = if let Some(row) = request_rows
+        .next()
+        .await
+        .map_err(|e| ErrorResponse::internal_error(e.to_string()))?
+    {
+        row.get(0)
             .map_err(|e| ErrorResponse::internal_error(e.to_string()))?
-        {
-            row.get(0)
-                .map_err(|e| ErrorResponse::internal_error(e.to_string()))?
-        } else {
-            return Err(ErrorResponse::not_found("好友请求不存在"));
-        };
+    } else {
+        return Err(ErrorResponse::not_found("好友请求不存在"));
+    };
 
     match body.action.as_str() {
         "accept" => {
@@ -320,7 +315,9 @@ pub async fn respond_to_friend_request(
                 .map_err(|e| ErrorResponse::internal_error(e.to_string()))?;
         }
         _ => {
-            return Err(ErrorResponse::bad_request("无效的操作，请使用 accept 或 reject"));
+            return Err(ErrorResponse::bad_request(
+                "无效的操作，请使用 accept 或 reject",
+            ));
         }
     }
 

@@ -20,9 +20,8 @@ pub async fn register(
         .connect()
         .map_err(|e| ErrorResponse::internal_error(e.to_string()))?;
 
-    let password_hash =
-        hash(request.password.as_bytes(), bcrypt::DEFAULT_COST)
-            .map_err(|e| ErrorResponse::internal_error(e.to_string()))?;
+    let password_hash = hash(request.password.as_bytes(), bcrypt::DEFAULT_COST)
+        .map_err(|e| ErrorResponse::internal_error(e.to_string()))?;
 
     let result = connection
         .execute(
