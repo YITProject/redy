@@ -12,7 +12,11 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 use tokio::sync::{mpsc, Mutex};
 use tower_http::cors::{Any, CorsLayer};
+use tower_http::services::ServeDir;
 use tracing::{error, info};
+
+const STATIC_DIR: &str = "dist";
+const USE_STATIC_INCLUDE: bool = false;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ChatMessage {
@@ -54,19 +58,34 @@ async fn main() {
     let app = Router::new()
         .route("/", get(index))
         .route("/ws", get(ws_handler))
+        .nest_service("/static", ServeDir::new(STATIC_DIR))
         .layer(cors)
         .with_state(state);
 
     let addr = SocketAddr::from(([0, 0, 0, 0], 8080));
     info!("服务器启动于 ws://{}", addr);
+    info!("静态文件目录: {}", STATIC_DIR);
+    info!("使用静态包含: {}", USE_STATIC_INCLUDE);
     info!("打开浏览器访问 http://localhost:8080");
 
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn index() -> Html<&'static str> {
-    Html(std::include_str!("../index.html"))
+async fn index() -> Result<Html<String>, axum::http::StatusCode> {
+    if USE_STATIC_INCLUDE {
+        Ok(Html(std::include_str!("../index.html").to_string()))
+    } else {
+        match tokio::fs::read_to_string(format!("{}/index.html", STATIC_DIR)).await {
+            Ok(content) => Ok(Html(content)),
+            Err(_) => {
+                match tokio::fs::read_to_string("index.html").await {
+                    Ok(content) => Ok(Html(content)),
+                    Err(_) => Err(axum::http::StatusCode::INTERNAL_SERVER_ERROR),
+                }
+            }
+        }
+    }
 }
 
 async fn ws_handler(
