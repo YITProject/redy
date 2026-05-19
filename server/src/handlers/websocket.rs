@@ -1,5 +1,4 @@
 use crate::authentication::verify_jwt;
-use crate::config;
 use crate::models::chat::{ChatMessage, ClientInfo, WebSocketAuthentication};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
@@ -41,7 +40,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                     {
                         if auth_message.message_type == "auth" {
                             if let Ok(user_id_value) =
-                                verify_jwt(&auth_message.token, config::JWT_SECRET)
+                                verify_jwt(&auth_message.token)
                             {
                                 authenticated = true;
                                 user_id = Some(user_id_value.clone());

@@ -16,12 +16,13 @@ use tokio::sync::Mutex;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::ServeDir;
 use tracing::info;
+use tracing_subscriber::EnvFilter;
 
 #[derive(Clone)]
 pub struct AppState {
     pub clients: Arc<Mutex<HashMap<String, Arc<Mutex<models::chat::ClientInfo>>>>>,
     pub public_keys: Arc<Mutex<HashMap<String, String>>>,
-    pub database: turso::Database,
+    pub database: Arc<turso::Database>,
 }
 
 async fn serve_frontend() -> Result<Html<String>, StatusCode> {
@@ -36,14 +37,16 @@ async fn serve_frontend() -> Result<Html<String>, StatusCode> {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt::init();
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::new("info"))
+        .init();
 
     let database = database::initialize_database().await?;
 
     let state = AppState {
         clients: Arc::new(Mutex::new(HashMap::new())),
         public_keys: Arc::new(Mutex::new(HashMap::new())),
-        database,
+        database: Arc::new(database),
     };
 
     let cors = CorsLayer::new()

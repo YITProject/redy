@@ -1,3 +1,4 @@
+use crate::config;
 use crate::errors::ErrorResponse;
 use axum::http::HeaderMap;
 use axum::Json;
@@ -10,11 +11,11 @@ struct Claims {
     exp: usize,
 }
 
-pub fn verify_jwt(token: &str, secret: &str) -> Result<String, ()> {
+pub fn verify_jwt(token: &str) -> Result<String, ()> {
     let validation = Validation::default();
     decode::<Claims>(
         token,
-        &DecodingKey::from_secret(secret.as_ref()),
+        &DecodingKey::from_secret(config::JWT_SECRET.as_ref()),
         &validation,
     )
     .map(|data| data.claims.sub)
@@ -24,9 +25,11 @@ pub fn verify_jwt(token: &str, secret: &str) -> Result<String, ()> {
 pub fn extract_username_from_headers(
     headers: &HeaderMap,
 ) -> Result<String, (axum::http::StatusCode, Json<ErrorResponse>)> {
-    headers
-        .get("X-Username")
+    let token = headers
+        .get(axum::http::header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
-        .map(|s| s.to_string())
-        .ok_or_else(|| ErrorResponse::unauthorized("用户名未提供"))
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .ok_or_else(|| ErrorResponse::unauthorized("未提供认证令牌"))?;
+
+    verify_jwt(token).map_err(|_| ErrorResponse::unauthorized("认证令牌无效"))
 }
